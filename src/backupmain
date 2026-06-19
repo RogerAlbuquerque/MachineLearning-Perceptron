@@ -1,0 +1,126 @@
+use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke, Text};
+use iced::widget::container;
+use iced::keyboard::{self, Key, Event as KeyEvent};
+use iced::keyboard::key::Named; 
+use iced::event::{self, Event};
+use iced::{mouse, Color, Element, Length, Point, Rectangle, Theme, Subscription};
+
+pub fn main() -> iced::Result {
+    iced::application("Plano Cartesiano com Iced", App::update, App::view)
+        .subscription(App::subscription) // Escuta o teclado globalmente
+        .run()
+}
+
+struct App {
+    m: f32,
+    n: f32,
+}
+
+impl Default for App {
+    fn default() -> Self {
+        Self { 
+            m: 0.5,  
+            n: 20.0, 
+        }
+    }
+}
+
+// A mensagem agora carrega o evento genérico do sistema
+#[derive(Debug, Clone)]
+enum Message {
+    EventoDoSistema(Event),
+}
+
+impl App {
+    // Ativa o ouvinte de eventos do Iced
+    fn subscription(&self) -> Subscription<Message> {
+        event::listen().map(Message::EventoDoSistema)
+    }
+
+    // Tratamos qual tecla foi pressionada diretamente no update
+    fn update(&mut self, message: Message) {
+        if let Message::EventoDoSistema(Event::Keyboard(KeyEvent::KeyPressed { key, .. })) = message {
+            match key {
+                Key::Named(Named::ArrowRight) => self.m += 0.1,
+                Key::Named(Named::ArrowLeft)  => self.m -= 0.1,
+                Key::Named(Named::ArrowUp)    => self.n += 5.0,
+                Key::Named(Named::ArrowDown)  => self.n -= 5.0,
+                _ => {} // Ignora outras teclas
+            }
+        }
+    }
+
+    fn view(&self) -> Element<Message> {
+        let grafico = Canvas::new(GraficoCartesiano {
+            m: self.m,
+            n: self.n,
+        })
+        .width(Length::Fill)
+        .height(Length::Fill);
+
+        // O container agora apenas envelopa o canvas, sem precisar de .on_press
+        container(grafico)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding(20)
+            .into()
+    }
+}
+
+struct GraficoCartesiano {
+    m: f32,
+    n: f32,
+}
+
+impl<Message> canvas::Program<Message> for GraficoCartesiano {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &iced::Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+
+        let centro_x = bounds.width / 2.0;
+        let centro_y = bounds.height / 2.0;
+
+        // --- EIXOS ---
+        let eixos = Path::new(|p| {
+            p.move_to(Point::new(0.0, centro_y));
+            p.line_to(Point::new(bounds.width, centro_y));
+            p.move_to(Point::new(centro_x, 0.0));
+            p.line_to(Point::new(centro_x, bounds.height));
+        });
+        frame.stroke(&eixos, Stroke::default().with_color(Color::from_rgb8(180, 180, 180)).with_width(2.0));
+
+        // Texto informativo dos coeficientes atuais
+        frame.fill_text(Text {
+            content: format!("Equacao: y = {:.2}x + {:.2}", self.m, self.n),
+            position: Point::new(10.0, 20.0),
+            color: Color::BLACK,
+            ..Default::default()
+        });
+
+        // --- RETA (y = mx + n) ---
+        let converter_ponto = |x_mat: f32| -> Point {
+            let y_mat = self.m * x_mat + self.n;
+            Point::new(centro_x + x_mat, centro_y - y_mat)
+        };
+
+        let ponto_inicio = converter_ponto(-centro_x);
+        let ponto_fim = converter_ponto(centro_x);
+
+        let reta = Path::new(|p| {
+            p.move_to(ponto_inicio);
+            p.line_to(ponto_fim);
+        });
+
+        frame.stroke(&reta, Stroke::default().with_color(Color::from_rgb8(0, 100, 250)).with_width(3.0));
+
+        vec![frame.into_geometry()]
+    }
+}
