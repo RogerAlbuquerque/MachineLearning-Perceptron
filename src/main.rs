@@ -1,29 +1,33 @@
+mod dataset;
+mod perceptron;
+mod sample;
+
+use dataset::Dataset;
 use iced::event::{self, Event};
 use iced::keyboard::key::Named;
 use iced::keyboard::{self, Event as KeyEvent, Key};
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke, Text};
 use iced::widget::container;
 use iced::{Color, Element, Length, Point, Rectangle, Subscription, Theme, mouse};
-
-pub fn main() -> iced::Result {
-    iced::application("Plano Cartesiano com Iced", App::update, App::view)
-        .subscription(App::subscription)
-        .run()
-}
+use perceptron::Perceptron;
 
 struct App {
+    perceptron: Perceptron,
+    dataset: Dataset,
     // Substituídos m e n pelos parâmetros do Perceptron
-    w1: f32, // Peso da entrada x
-    w2: f32, // Peso da entrada y
-    b: f32,  // Vies (bias)
+    // w1: f32, // Peso da entrada x
+    // w2: f32, // Peso da entrada y
+    // b: f32,  // Vies (bias)
 }
 
 impl Default for App {
     fn default() -> Self {
         Self {
-            w1: -0.5, // Inicializando valores que geram uma reta visível
-            w2: 1.0,
-            b: -20.0,
+            perceptron: Perceptron::new(2),
+            dataset: Dataset::and(),
+            // w1: -0.5, // Inicializando valores que geram uma reta visível
+            // w2: 1.0,
+            // b: -20.0,
         }
     }
 }
@@ -33,30 +37,46 @@ enum Message {
     EventoDoSistema(Event),
 }
 
+struct GraficoCartesiano<'a> {
+    perceptron: &'a Perceptron,
+    dataset: &'a Dataset,
+    // w1: f32,
+    // w2: f32,
+    // b: f32,
+}
+
+pub fn main() -> iced::Result {
+    iced::application("Plano Cartesiano com Iced", App::update, App::view)
+        .subscription(App::subscription)
+        .run()
+}
+
 impl App {
     fn subscription(&self) -> Subscription<Message> {
         event::listen().map(Message::EventoDoSistema)
     }
 
     fn update(&mut self, message: Message) {
-        if let Message::EventoDoSistema(Event::Keyboard(KeyEvent::KeyPressed { key, .. })) = message
-        {
-            match key {
-                // Modifica os pesos e o bias pelas setas do teclado
-                Key::Named(Named::ArrowRight) => self.w1 += 0.1,
-                Key::Named(Named::ArrowLeft) => self.w1 -= 0.1,
-                Key::Named(Named::ArrowUp) => self.b += 5.0,
-                Key::Named(Named::ArrowDown) => self.b -= 5.0,
-                _ => {}
-            }
-        }
+        // if let Message::EventoDoSistema(Event::Keyboard(KeyEvent::KeyPressed { key, .. })) = message
+        // {
+        //     match key {
+        //         // Modifica os pesos e o bias pelas setas do teclado
+        //         Key::Named(Named::ArrowRight) => self.perceptron.weights[0] += 10.0,
+        //         Key::Named(Named::ArrowLeft) => self.perceptron.weights[0] -= 10.0,
+        //         Key::Named(Named::ArrowUp) => self.perceptron.bias += 50.0,
+        //         Key::Named(Named::ArrowDown) => self.perceptron.bias -= 50.0,
+        //         _ => {}
+        //     }
+        // }
     }
 
     fn view(&self) -> Element<Message> {
         let grafico = Canvas::new(GraficoCartesiano {
-            w1: self.w1,
-            w2: self.w2,
-            b: self.b,
+            perceptron: &self.perceptron,
+            dataset: &self.dataset,
+            // w1: self.w1,
+            // w2: self.w2,
+            // b: self.b,
         })
         .width(Length::Fill)
         .height(Length::Fill);
@@ -69,13 +89,7 @@ impl App {
     }
 }
 
-struct GraficoCartesiano {
-    w1: f32,
-    w2: f32,
-    b: f32,
-}
-
-impl<Message> canvas::Program<Message> for GraficoCartesiano {
+impl<'a, Message> canvas::Program<Message> for GraficoCartesiano<'a> {
     type State = ();
 
     fn draw(
@@ -105,43 +119,68 @@ impl<Message> canvas::Program<Message> for GraficoCartesiano {
                 .with_width(2.0),
         );
 
+        // ######################################################################
+
+        let pontos = Path::new(|p| {
+            for w in &self.dataset.samples {
+                p.circle(
+                    Point::new(
+                        centro_x + (w.input[0] * 250.0),
+                        centro_y - (w.input[1] * 250.0),
+                    ),
+                    5.0,
+                );
+            }
+        });
+
+        frame.fill(&pontos, Color::from_rgba8(0, 0, 255, 0.9));
+
+        frame.stroke(
+            &pontos,
+            Stroke::default()
+                .with_color(Color::from_rgb8(0, 0, 255))
+                .with_width(2.0),
+        );
+
+        // ######################################################################
         // Texto informativo exibindo a fronteira de decisão do Perceptron
-        // frame.fill_text(Text {
-        //     content: format!(
-        //         "Fronteira do Perceptron: ({:.1})x + ({:.1})y + ({:.1}) = 0",
-        //         self.w1, self.w2, self.b
-        //     ),
-        //     position: Point::new(10.0, 20.0),
-        //     color: Color::BLACK,
-        //     ..Default::default()
-        // });
+        frame.fill_text(Text {
+            content: format!(
+                "Fronteira do Perceptron: ({:.1})x + ({:.1})y + ({:.1}) = 0",
+                self.perceptron.weights[0], self.perceptron.weights[1], self.perceptron.bias
+            ),
+            position: Point::new(10.0, 20.0),
+            color: Color::BLACK,
+            ..Default::default()
+        });
 
         // --- RETA DE DECISÃO DO PERCEPTRON ---
         // Evita a divisão por zero caso o peso w2 seja nulo (reta perfeitamente vertical)
-        // let converter_ponto = |x_mat: f32| -> Point {
-        //     let y_mat = if self.w2 != 0.0 {
-        //         (-self.w1 * x_mat - self.b) / self.w2
-        //     } else {
-        //         0.0
-        //     };
-        //     Point::new(centro_x + x_mat, centro_y - y_mat)
-        // };
+        let converter_ponto = |x_mat: f32| -> Point {
+            let y_mat = if self.perceptron.weights[1] != 0.0 {
+                (-self.perceptron.weights[0] * x_mat - self.perceptron.bias)
+                    / self.perceptron.weights[1]
+            } else {
+                0.0
+            };
+            Point::new(centro_x + x_mat * 250.0, centro_y - y_mat * 250.0)
+        };
 
-        // let ponto_inicio = converter_ponto(-centro_x);
-        // let ponto_fim = converter_ponto(centro_x);
+        let ponto_inicio = converter_ponto(-centro_x);
+        let ponto_fim = converter_ponto(centro_x);
 
-        // let reta = Path::new(|p| {
-        //     p.move_to(ponto_inicio);
-        //     p.line_to(ponto_fim);
-        // });
+        let reta = Path::new(|p| {
+            p.move_to(ponto_inicio);
+            p.line_to(ponto_fim);
+        });
 
-        // // Desenha a fronteira de decisão em Azul
-        // frame.stroke(
-        //     &reta,
-        //     Stroke::default()
-        //         .with_color(Color::from_rgb8(0, 100, 250))
-        //         .with_width(3.0),
-        // );
+        // Desenha a fronteira de decisão em Azul
+        frame.stroke(
+            &reta,
+            Stroke::default()
+                .with_color(Color::from_rgb8(0, 100, 250))
+                .with_width(3.0),
+        );
 
         vec![frame.into_geometry()]
     }
