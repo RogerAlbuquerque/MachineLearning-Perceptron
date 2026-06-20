@@ -6,3 +6,4 @@ edition = "2024"
 [dependencies]
 iced = { version = "0.13", features = ["canvas"] }
 crossterm = "0.28"
+rand = "0.9"

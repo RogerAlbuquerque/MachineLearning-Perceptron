@@ -57,17 +57,19 @@ impl App {
     }
 
     fn update(&mut self, message: Message) {
-        // if let Message::EventoDoSistema(Event::Keyboard(KeyEvent::KeyPressed { key, .. })) = message
-        // {
-        //     match key {
-        //         // Modifica os pesos e o bias pelas setas do teclado
-        //         Key::Named(Named::ArrowRight) => self.perceptron.weights[0] += 10.0,
-        //         Key::Named(Named::ArrowLeft) => self.perceptron.weights[0] -= 10.0,
-        //         Key::Named(Named::ArrowUp) => self.perceptron.bias += 50.0,
-        //         Key::Named(Named::ArrowDown) => self.perceptron.bias -= 50.0,
-        //         _ => {}
-        //     }
-        // }
+        if let Message::EventoDoSistema(Event::Keyboard(KeyEvent::KeyPressed { key, .. })) = message
+        {
+            match key.as_ref() {
+                // Modifica os pesos e o bias pelas setas do teclado
+                Key::Named(Named::ArrowRight) => self.perceptron.weights[0] += 0.1,
+                Key::Named(Named::ArrowLeft) => self.perceptron.weights[0] -= 0.1,
+                Key::Character(text) if text == "a" => self.perceptron.weights[1] += 0.1,
+                Key::Character(text) if text == "d" => self.perceptron.weights[1] -= 0.1,
+                Key::Named(Named::ArrowUp) => self.perceptron.bias += 0.1,
+                Key::Named(Named::ArrowDown) => self.perceptron.bias -= 0.1,
+                _ => {}
+            }
+        }
     }
 
     fn view(&self) -> Element<Message> {
@@ -122,11 +124,11 @@ impl<'a, Message> canvas::Program<Message> for GraficoCartesiano<'a> {
         // ######################################################################
 
         let pontos = Path::new(|p| {
-            for w in &self.dataset.samples {
+            for sample in &self.dataset.samples {
                 p.circle(
                     Point::new(
-                        centro_x + (w.input[0] * 250.0),
-                        centro_y - (w.input[1] * 250.0),
+                        centro_x + (sample.x() * 250.0),
+                        centro_y - (sample.y() * 250.0),
                     ),
                     5.0,
                 );
@@ -156,31 +158,42 @@ impl<'a, Message> canvas::Program<Message> for GraficoCartesiano<'a> {
 
         // --- RETA DE DECISÃO DO PERCEPTRON ---
         // Evita a divisão por zero caso o peso w2 seja nulo (reta perfeitamente vertical)
-        let converter_ponto = |x_mat: f32| -> Point {
-            let y_mat = if self.perceptron.weights[1] != 0.0 {
-                (-self.perceptron.weights[0] * x_mat - self.perceptron.bias)
-                    / self.perceptron.weights[1]
-            } else {
-                0.0
-            };
-            Point::new(centro_x + x_mat * 250.0, centro_y - y_mat * 250.0)
+        // let converter_ponto = |x_mat: f32| -> Point {
+        //     let y_mat = if self.perceptron.weights[1] != 0.0 {
+
+        //     (-self.perceptron.weights[0] * x_mat - self.perceptron.bias) / self.perceptron.weights[1]
+
+        //     } else {
+        //         0.0
+        //     };
+        //     Point::new(centro_x + x_mat * 250.0, centro_y - y_mat * 250.0)
+        // };
+
+        // let ponto_inicio = converter_ponto(-200.0);
+        // let ponto_fim = converter_ponto(200.0);
+
+        let x1 = -0.1;
+        let x2 = 0.1;
+        if let (Some(y1), Some(y2)) = (
+            self.perceptron.calculate_y(x1),
+            self.perceptron.calculate_y(x2),
+        ) {
+            let ponto_inicio = Point::new(centro_x + -10.0 * 250.0, centro_y - y1 * 250.0);
+            let ponto_fim = Point::new(centro_x + 10.0 * 250.0, centro_y - y2 * 250.0);
+            let reta = Path::new(|p| {
+                p.move_to(ponto_inicio);
+                p.line_to(ponto_fim);
+            });
+
+            frame.stroke(
+                &reta,
+                Stroke::default()
+                    .with_color(Color::from_rgb8(0, 100, 250))
+                    .with_width(3.0),
+            );
         };
 
-        let ponto_inicio = converter_ponto(-centro_x);
-        let ponto_fim = converter_ponto(centro_x);
-
-        let reta = Path::new(|p| {
-            p.move_to(ponto_inicio);
-            p.line_to(ponto_fim);
-        });
-
         // Desenha a fronteira de decisão em Azul
-        frame.stroke(
-            &reta,
-            Stroke::default()
-                .with_color(Color::from_rgb8(0, 100, 250))
-                .with_width(3.0),
-        );
 
         vec![frame.into_geometry()]
     }
